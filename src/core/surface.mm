@@ -489,11 +489,17 @@ id<MTLTexture> Surface::resolvedDepthStencil(CommandStream& stream) {
 namespace {
 
 // WINEMETALGL_DUMP_FRAMES=<dir> writes every swapped back buffer to
-// <dir>/frame-<n>.ppm (debugging aid; GL row 0 is the bottom of the image).
+// <dir>/frame-<n>.ppm (debugging aid; GL row 0 is the bottom of the image);
+// WINEMETALGL_DUMP_FRAMES_EVERY=<n> writes one in n.
 void dumpFrame(CommandStream& stream, id<MTLTexture> color, int width, int height) {
     static const char* dir = std::getenv("WINEMETALGL_DUMP_FRAMES");
     if (!dir || !color || color.sampleCount > 1) return;
-    static int frame = 0;
+    static const int every = [] {
+        const char* v = std::getenv("WINEMETALGL_DUMP_FRAMES_EVERY");
+        return v ? std::max(1, std::atoi(v)) : 1;
+    }();
+    static int frame = -1;
+    if (++frame % every) return;
     const NSUInteger rowBytes = static_cast<NSUInteger>(width) * 4;
     id<MTLBuffer> staging = [Device::get().mtl() newBufferWithLength:rowBytes * static_cast<NSUInteger>(height)
                                                              options:MTLResourceStorageModeShared];
@@ -502,7 +508,7 @@ void dumpFrame(CommandStream& stream, id<MTLTexture> color, int width, int heigh
             destinationBytesPerRow:rowBytes destinationBytesPerImage:rowBytes * static_cast<NSUInteger>(height)];
     stream.finish();
     char path[1024];
-    std::snprintf(path, sizeof(path), "%s/frame-%04d.ppm", dir, frame++);
+    std::snprintf(path, sizeof(path), "%s/frame-%04d.ppm", dir, frame);
     if (FILE* f = std::fopen(path, "wb")) {
         std::fprintf(f, "P6\n%d %d\n255\n", width, height);
         const uint8_t* p = static_cast<const uint8_t*>(staging.contents);
