@@ -13,6 +13,7 @@
 #define GL_DEBUG_CALLBACK_USER_PARAM 0x8245
 
 struct wmgl_core wmgl;
+ULONG_PTR wmgl_client_base;
 static void *core_handle;
 /* What the PE side tells about the process (wmgl_unix_init), for the log. */
 static char program[3 * 1024], host_version[256];
@@ -124,8 +125,8 @@ static void copy_upscale( struct wmgl_init_params *params )
 NTSTATUS wmgl_unix_init( void *args )
 {
     struct wmgl_init_params *params = args;
-    const char *client_program = (const char *)(ULONG_PTR)params->program;
-    const char *client_host = (const char *)(ULONG_PTR)params->host_version;
+    const char *client_program = (const char *)wmgl_client_pointer( params->program );
+    const char *client_host = (const char *)wmgl_client_pointer( params->host_version );
 
     /* The first call wins: one process, one program. */
     if (client_program && !program[0]) snprintf( program, sizeof(program), "%s", client_program );
@@ -143,7 +144,7 @@ NTSTATUS wmgl_unix_init( void *args )
         /* Before anything reads its settings, UpscaleGL's preset included. */
         void (*apply_game_settings)( const char * );
         if ((*(void **)&apply_game_settings = wmgl_core_symbol( "wmgl_apply_game_settings" )))
-            apply_game_settings( (const char *)(ULONG_PTR)params->game_settings );
+            apply_game_settings( (const char *)wmgl_client_pointer( params->game_settings ) );
     }
     params->log_level = wmgl_pe_log_level();
     copy_upscale( params );
@@ -181,7 +182,7 @@ static NTSTATUS run_batch( const struct wmgl_batch_params *params, const unixlib
 {
     static void (*batch_begin)(void), (*batch_end)(void);
     static BOOL looked_up;
-    const char *at = (const char *)(ULONG_PTR)params->data, *end = at + params->size;
+    const char *at = (const char *)wmgl_client_pointer( params->data ), *end = at + params->size;
     struct wmgl_batch_record record;
 
     /* The core's calls share one autorelease pool (older cores: one each). */
@@ -265,7 +266,7 @@ static void debug_callback_amd( GLuint id, GLenum category, GLenum severity, GLs
 NTSTATUS wmgl_unix_debug_message( void *args )
 {
     struct wmgl_debug_message_params *params = args;
-    char *buffer = (char *)(ULONG_PTR)params->buffer;
+    char *buffer = (char *)wmgl_client_pointer( params->buffer );
     struct queued_message *message;
 
     params->got = params->more = FALSE;
@@ -399,8 +400,7 @@ NTSTATUS wow64_manual_glDebugMessageCallbackAMD( void *args )
     return wmgl_after_call();
 }
 
-/* A 32-bit caller's pointers are below 4 GB: what the core reports (the
- * application's own pointers) fits, and the debug callback is its own. */
+/* What the core reports is one of the 32-bit caller's own pointers, and the debug callback is its own. */
 static NTSTATUS wow64_get_pointer( GLenum pname, UINT out, void (*proc)( GLenum, void ** ) )
 {
     UINT64 value;

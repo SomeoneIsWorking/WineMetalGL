@@ -9,6 +9,7 @@
 #
 # OUTDIR/runner holds the same module as one opengl32.dll with its opengl32.so, a folder that Wine can search before
 # its own builtins (WINEDLLPATH_PREPEND in the geproton-mac fork): nothing goes into the prefix then.
+# OUTDIR/runner32 holds the two libraries as Wine's own builtins for 32-bit programs alone, to go into lib/wine.
 #
 # Needs llvm-mingw (arm64ec-w64-mingw32-clang, i686-w64-mingw32-clang) on PATH.
 set -eu
@@ -57,7 +58,14 @@ for arch in aarch64 i386; do
     $cc -shared -s -o "$OUT/runner/$arch-windows/opengl32.dll" $objs "$OBJ/$arch/opengl32.res" "$OBJ/$arch/opengl32.def" \
         -lgdi32 -luser32 -lkernel32 -lntdll $( [ $arch = i386 ] && echo -Wl,--kill-at )
     # Wine loads the .so beside a builtin only (winebuild --builtin).
-    python3 - "$OUT/$arch-windows/winemetalgl.dll" "$OUT/runner/$arch-windows/opengl32.dll" <<'PY'
+    builtin_32=
+    if [ $arch = i386 ]; then
+        mkdir -p "$OUT/runner32/i386-windows"
+        cp "$OUT/i386-windows/opengl32.dll" "$OUT/i386-windows/winemetalgl.dll" "$OUT/runner32/i386-windows/"
+        builtin_32=$OUT/runner32/i386-windows/opengl32.dll
+    fi
+    python3 - ${builtin_32:+"$OUT/runner32/i386-windows/winemetalgl.dll" "$builtin_32"} \
+        "$OUT/$arch-windows/winemetalgl.dll" "$OUT/runner/$arch-windows/opengl32.dll" <<'PY'
 import struct, sys
 for path in sys.argv[1:]:
     with open(path, "r+b") as f:
@@ -94,6 +102,8 @@ if test -f "$ROOT/build/arm64-release/libwinemetalgl.dylib"; then
 fi
 mkdir -p "$OUT/runner/aarch64-unix"
 cp "$OUT/aarch64-unix/winemetalgl.so" "$OUT/runner/aarch64-unix/opengl32.so"
+mkdir -p "$OUT/runner32/aarch64-unix"
+cp "$OUT/aarch64-unix/winemetalgl.so" "$OUT/runner32/aarch64-unix/"
 if test -f "$OUT/aarch64-unix/libwinemetalgl.dylib"; then
     cp "$OUT/aarch64-unix/libwinemetalgl.dylib" "$OUT/runner/aarch64-unix/"
 fi

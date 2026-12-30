@@ -106,7 +106,7 @@ int wmgl_pe_log_level(void)
 NTSTATUS wmgl_unix_log( void *args )
 {
     struct wmgl_log_params *params = args;
-    const char *text = (const char *)(ULONG_PTR)params->text;
+    const char *text = (const char *)wmgl_client_pointer( params->text );
     char *copy;
 
     if (!text || (int)params->level > pe_log_max) return STATUS_SUCCESS;

@@ -59,6 +59,25 @@ void *wmgl_core_symbol( const char *name );
 const char *wmgl_program( void );
 /* A pointer for a 32-bit caller (0, logged, when beyond its reach). */
 UINT wmgl_wow64_pointer( const void *pointer );
+/* Where a 32-bit caller's address space starts: 0, or a multiple of 4 GB in an arm64 Wine for macOS, which cannot
+ * map below 4 GB. */
+extern ULONG_PTR wmgl_client_base;
+/* The caller's pointer as the unix side reads it. The first and last 64K are never pointers. */
+static inline void *wmgl_client_pointer( UINT64 value )
+{
+    if (wmgl_client_base && value >= 0x10000 && value < 0xffff0000) value += wmgl_client_base;
+    return (void *)(ULONG_PTR)value;
+}
+/* A 32-bit caller's argument that is an offset while a buffer is bound to `binding` (GL_*_BUFFER_BINDING). */
+void *wmgl_client_offset_or_pointer( UINT value, GLenum binding );
+#define GL_ARRAY_BUFFER_BINDING 0x8894
+#define GL_ELEMENT_ARRAY_BUFFER_BINDING 0x8895
+#define GL_PIXEL_PACK_BUFFER_BINDING 0x88ED
+#define GL_PIXEL_UNPACK_BUFFER_BINDING 0x88EF
+#define GL_DRAW_INDIRECT_BUFFER_BINDING 0x8F43
+#define GL_QUERY_BUFFER_BINDING 0x9193
+#undef ULongToPtr
+#define ULongToPtr(ul) wmgl_client_pointer(ul)
 
 /* The status a GL unix call returns: STATUS_PENDING when this thread has
  * debug messages for the PE side to deliver. */

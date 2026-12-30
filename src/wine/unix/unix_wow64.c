@@ -135,9 +135,11 @@ extern void wmgl_x87_attach(void);
 NTSTATUS wmgl_unix_init_wow64( void *args )
 {
     void (*set_buffer_memory)( void *(*)(size_t), void (*)(void *, size_t) );
-    NTSTATUS status = wmgl_unix_init( args );
+    NTSTATUS status;
     SYSTEM_BASIC_INFORMATION info;
 
+    wmgl_client_base = (ULONG_PTR)args & ~(ULONG_PTR)0xffffffff;
+    status = wmgl_unix_init( args );
     if (status || !((struct wmgl_init_params *)args)->ok) return status;
     NtQuerySystemInformation( SystemEmulationBasicInformation, &info, sizeof(info), NULL );
     zero_bits = (ULONG_PTR)info.HighestUserAddress | 0x7fffffff;
@@ -154,12 +156,22 @@ NTSTATUS wmgl_unix_init_wow64( void *args )
 
 UINT wmgl_wow64_pointer( const void *pointer )
 {
+    if (wmgl_client_base && (ULONG_PTR)pointer - wmgl_client_base <= 0xffffffff) return PtrToUlong( pointer );
     if ((ULONG_PTR)pointer > 0xffffffff)
     {
         WMGL_ERR( "pointer %p is beyond a 32-bit application's reach\n", pointer );
         return 0;
     }
     return PtrToUlong( pointer );
+}
+
+void *wmgl_client_offset_or_pointer( UINT value, GLenum binding )
+{
+    GLint buffer = 0;
+
+    if (!wmgl_client_base || value < 0x10000) return (void *)(ULONG_PTR)value;
+    core.p_glGetIntegerv( binding, &buffer );
+    return buffer ? (void *)(ULONG_PTR)value : wmgl_client_pointer( value );
 }
 
 /* ---------------------------------------------------------------- strings */
@@ -379,6 +391,20 @@ static void **widen_pointers( UINT address, GLsizei count )
     return out;
 }
 
+/* glMultiDrawElements' `count` index pointers, or offsets into the element array buffer. */
+static void **widen_indices( UINT address, GLsizei count )
+{
+    const UINT *source = ULongToPtr( address );
+    void **out = widen_pointers( address, count );
+    GLint buffer = 0;
+    GLsizei i;
+
+    if (!out || !wmgl_client_base) return out;
+    core.p_glGetIntegerv( GL_ELEMENT_ARRAY_BUFFER_BINDING, &buffer );
+    if (buffer) for (i = 0; i < count; i++) out[i] = (void *)(ULONG_PTR)source[i];
+    return out;
+}
+
 /* An array of 32-bit GLintptr or GLsizeiptr values (signed), widened. */
 static GLintptr *widen_offsets( UINT address, GLsizei count )
 {
@@ -496,7 +522,7 @@ NTSTATUS wow64_manual_glCreateShaderProgramvEXT( void *args )
 NTSTATUS wow64_manual_glMultiDrawElements( void *args )
 {
     struct glMultiDrawElements_params32 *params = args;
-    void **indices = widen_pointers( params->indices, params->drawcount );
+    void **indices = widen_indices( params->indices, params->drawcount );
     core.p_glMultiDrawElements( params->mode, (const GLsizei *)ULongToPtr( params->count ), params->type,
                                 (const void *const *)indices, params->drawcount );
     free( indices );
@@ -506,7 +532,7 @@ NTSTATUS wow64_manual_glMultiDrawElements( void *args )
 NTSTATUS wow64_manual_glMultiDrawElementsEXT( void *args )
 {
     struct glMultiDrawElementsEXT_params32 *params = args;
-    void **indices = widen_pointers( params->indices, params->primcount );
+    void **indices = widen_indices( params->indices, params->primcount );
     core.p_glMultiDrawElementsEXT( params->mode, (const GLsizei *)ULongToPtr( params->count ), params->type,
                                    (const void *const *)indices, params->primcount );
     free( indices );
@@ -516,7 +542,7 @@ NTSTATUS wow64_manual_glMultiDrawElementsEXT( void *args )
 NTSTATUS wow64_manual_glMultiDrawElementsBaseVertex( void *args )
 {
     struct glMultiDrawElementsBaseVertex_params32 *params = args;
-    void **indices = widen_pointers( params->indices, params->drawcount );
+    void **indices = widen_indices( params->indices, params->drawcount );
     core.p_glMultiDrawElementsBaseVertex( params->mode, (const GLsizei *)ULongToPtr( params->count ), params->type,
                                           (const void *const *)indices, params->drawcount,
                                           (const GLint *)ULongToPtr( params->basevertex ) );
@@ -527,7 +553,7 @@ NTSTATUS wow64_manual_glMultiDrawElementsBaseVertex( void *args )
 NTSTATUS wow64_manual_glMultiDrawElementsBaseVertexEXT( void *args )
 {
     struct glMultiDrawElementsBaseVertexEXT_params32 *params = args;
-    void **indices = widen_pointers( params->indices, params->drawcount );
+    void **indices = widen_indices( params->indices, params->drawcount );
     core.p_glMultiDrawElementsBaseVertexEXT( params->mode, (const GLsizei *)ULongToPtr( params->count ), params->type,
                                              (const void *const *)indices, params->drawcount,
                                              (const GLint *)ULongToPtr( params->basevertex ) );

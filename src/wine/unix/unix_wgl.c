@@ -398,7 +398,7 @@ NTSTATUS wmgl_unix_init_formats( void *args )
 NTSTATUS wmgl_unix_pixel_formats( void *args )
 {
     struct wmgl_pixel_formats_params *params = args;
-    struct wmgl_pixel_format *out = (struct wmgl_pixel_format *)(ULONG_PTR)params->formats;
+    struct wmgl_pixel_format *out = (struct wmgl_pixel_format *)wmgl_client_pointer( params->formats );
     unsigned int count = format_count < params->max ? format_count : params->max;
 
     if (out && formats) memcpy( out, formats, count * sizeof(*out) );
@@ -482,7 +482,7 @@ static BOOL es_max_version( int *major, int *minor )
 NTSTATUS wmgl_unix_create_context( void *args )
 {
     struct wmgl_create_context_params *params = args;
-    const int *attribs = (const int *)(ULONG_PTR)params->attribs;
+    const int *attribs = (const int *)wmgl_client_pointer( params->attribs );
     struct context *share = NULL, *context, **bigger;
     void *core, *share_core;
     int format, error = 0;
@@ -774,7 +774,7 @@ NTSTATUS wmgl_unix_get_swap_interval( void *args )
 NTSTATUS wmgl_unix_create_pbuffer( void *args )
 {
     struct wmgl_create_pbuffer_params *params = args;
-    const int *attribs = (const int *)(ULONG_PTR)params->attribs;
+    const int *attribs = (const int *)wmgl_client_pointer( params->attribs );
     struct pbuffer *slot = NULL, *bigger;
     int width = params->width, height = params->height, texture_format = WGL_NO_TEXTURE_ARB;
     int texture_target = WGL_NO_TEXTURE_ARB;
@@ -976,7 +976,7 @@ NTSTATUS wmgl_unix_release_tex_image( void *args )
 NTSTATUS wmgl_unix_set_pbuffer_attrib( void *args )
 {
     struct wmgl_pbuffer_params *params = args;
-    const int *attribs = (const int *)(ULONG_PTR)params->attribs;
+    const int *attribs = (const int *)wmgl_client_pointer( params->attribs );
     struct pbuffer *pbuffer;
     unsigned int i;
 
@@ -1001,7 +1001,7 @@ NTSTATUS wmgl_unix_set_pbuffer_attrib( void *args )
 NTSTATUS wmgl_unix_query_renderer_integer( void *args )
 {
     struct wmgl_query_renderer_params *params = args;
-    GLuint *value = (GLuint *)(ULONG_PTR)params->value;
+    GLuint *value = (GLuint *)wmgl_client_pointer( params->value );
     int core_major = 0, core_minor = 0, compat_major = 0, compat_minor = 0, major = 0, minor = 0, patch = 0;
 
     params->ret = FALSE;
@@ -1044,7 +1044,7 @@ NTSTATUS wmgl_unix_query_renderer_integer( void *args )
 NTSTATUS wmgl_unix_query_renderer_string( void *args )
 {
     struct wmgl_query_renderer_params *params = args;
-    char *buffer = (char *)(ULONG_PTR)params->buffer;
+    char *buffer = (char *)wmgl_client_pointer( params->buffer );
     const char *string = NULL, *vendor;
 
     params->ret = FALSE;
@@ -1067,7 +1067,7 @@ NTSTATUS wmgl_unix_query_renderer_string( void *args )
 NTSTATUS wmgl_unix_extensions_string( void *args )
 {
     struct wmgl_extensions_string_params *params = args;
-    char *buffer = (char *)(ULONG_PTR)params->buffer;
+    char *buffer = (char *)wmgl_client_pointer( params->buffer );
 
     const char *es = es_max_version( NULL, NULL ) ? wgl_es_extensions : "";
     const char *interop = (wmgl.export_texture_iosurface && wmgl.mark_frame && wmgl.wait_frame_mark)

@@ -109,9 +109,34 @@ def field32(ptype):
     return base
 
 
-def widen(ptype, expr):
+# Arguments that are an offset while a buffer is bound, by the binding that decides.
+PIXEL_ARGUMENTS = {"pixels", "bitmap", "mask", "image", "img", "table", "row", "column", "span"}
+
+
+def offset_binding(cmd, name):
+    """The GL_*_BUFFER_BINDING that makes this pointer argument an offset, or None."""
+    get = cmd.startswith(("glGet", "glRead"))
+    if name == "indices" and "Draw" in cmd:
+        return "GL_ELEMENT_ARRAY_BUFFER_BINDING"
+    if name == "indirect" and "Draw" in cmd:
+        return "GL_DRAW_INDIRECT_BUFFER_BINDING"
+    if name == "pointer" and not get and re.search("Pointer|InterleavedArrays", cmd):
+        return "GL_ARRAY_BUFFER_BINDING"
+    if name == "params" and cmd.startswith("glGetQueryObject"):
+        return "GL_QUERY_BUFFER_BINDING"
+    if name in PIXEL_ARGUMENTS or (name == "values" and "PixelMap" in cmd) or \
+            (name in ("data", "bits") and ("CompressedT" in cmd or "CompressedM" in cmd or cmd.startswith("glRead"))):
+        return "GL_PIXEL_PACK_BUFFER_BINDING" if get else "GL_PIXEL_UNPACK_BUFFER_BINDING"
+    return None
+
+
+def widen(ptype, expr, binding=None):
     """A 32-bit field's value as the 64-bit parameter type."""
     base = ptype.replace("const", "").strip()
+    if base in OPAQUE_POINTERS:
+        return "(%s)(ULONG_PTR)%s" % (ptype, expr)
+    if is_pointer(ptype) and binding:
+        return "(%s)wmgl_client_offset_or_pointer(%s, %s)" % (ptype, expr, binding)
     if is_pointer(ptype):
         return "(%s)ULongToPtr(%s)" % (ptype, expr)
     if base in POINTER_SIZED:
@@ -287,7 +312,7 @@ def main():
             if cmd in MANUAL_UNIX or cmd in MANUAL_WOW64:
                 out.write("extern NTSTATUS wow64_manual_%s( void *args );\n" % cmd)
                 continue
-            call = ", ".join(widen(t, "params->%s" % n) for t, n in params_of(cmd))
+            call = ", ".join(widen(t, "params->%s" % n, offset_binding(cmd, n)) for t, n in params_of(cmd))
             out.write("static NTSTATUS wow64_%s( void *args )\n{\n" % cmd)
             if params_of(cmd) or ret_of(cmd) != "void":
                 out.write("    struct %s_params32 *params = args;\n" % cmd)
