@@ -7,6 +7,9 @@
 #
 #   scripts/build-wine-module-arm64.sh WINE_INSTALL_OR_SOURCE [OUTDIR]
 #
+# OUTDIR/runner holds the same module as one opengl32.dll with its opengl32.so, a folder that Wine can search before
+# its own builtins (WINEDLLPATH_PREPEND in the geproton-mac fork): nothing goes into the prefix then.
+#
 # Needs llvm-mingw (arm64ec-w64-mingw32-clang, i686-w64-mingw32-clang) on PATH.
 set -eu
 
@@ -48,17 +51,22 @@ for arch in aarch64 i386; do
         $cc -shared -o "$OUT/$arch-windows/opengl32.dll" "$OBJ/$arch/forwarder.o" "$OBJ/$arch/opengl32.res" "$GEN/opengl32.def" \
             -Wl,--entry,DllMain -lkernel32
     fi
-    # Wine loads winemetalgl.so for a builtin winemetalgl.dll only (winebuild --builtin).
-    python3 - "$OUT/$arch-windows/winemetalgl.dll" <<'PY'
+    mkdir -p "$OUT/runner/$arch-windows"
+    sed 's/^LIBRARY winemetalgl.dll$/LIBRARY opengl32.dll/' "$GEN/winemetalgl.def" > "$OBJ/$arch/opengl32.def"
+    # shellcheck disable=SC2086
+    $cc -shared -s -o "$OUT/runner/$arch-windows/opengl32.dll" $objs "$OBJ/$arch/opengl32.res" "$OBJ/$arch/opengl32.def" \
+        -lgdi32 -luser32 -lkernel32 -lntdll $( [ $arch = i386 ] && echo -Wl,--kill-at )
+    # Wine loads the .so beside a builtin only (winebuild --builtin).
+    python3 - "$OUT/$arch-windows/winemetalgl.dll" "$OUT/runner/$arch-windows/opengl32.dll" <<'PY'
 import struct, sys
-path = sys.argv[1]
-with open(path, "r+b") as f:
-    header = f.read(64)
-    assert header[:2] == b"MZ"
-    e_lfanew = struct.unpack_from("<I", header, 60)[0]
-    assert e_lfanew >= 64 + 32, "no room for the Wine builtin signature"
-    f.seek(64)
-    f.write(b"Wine builtin DLL".ljust(32, b"\0"))
+for path in sys.argv[1:]:
+    with open(path, "r+b") as f:
+        header = f.read(64)
+        assert header[:2] == b"MZ"
+        e_lfanew = struct.unpack_from("<I", header, 60)[0]
+        assert e_lfanew >= 64 + 32, "no room for the Wine builtin signature"
+        f.seek(64)
+        f.write(b"Wine builtin DLL".ljust(32, b"\0"))
 PY
 done
 
@@ -83,5 +91,10 @@ done
     -framework AppKit -framework Metal -framework QuartzCore -Wl,-undefined,dynamic_lookup -install_name @rpath/winemetalgl.so
 if test -f "$ROOT/build/arm64-release/libwinemetalgl.dylib"; then
     cp "$ROOT/build/arm64-release/libwinemetalgl.dylib" "$OUT/aarch64-unix/"
+fi
+mkdir -p "$OUT/runner/aarch64-unix"
+cp "$OUT/aarch64-unix/winemetalgl.so" "$OUT/runner/aarch64-unix/opengl32.so"
+if test -f "$OUT/aarch64-unix/libwinemetalgl.dylib"; then
+    cp "$OUT/aarch64-unix/libwinemetalgl.dylib" "$OUT/runner/aarch64-unix/"
 fi
 echo "Built: $OUT/{aarch64,i386}-windows/{winemetalgl,opengl32}.dll, $OUT/aarch64-unix/winemetalgl.so"
